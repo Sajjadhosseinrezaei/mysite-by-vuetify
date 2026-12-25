@@ -226,42 +226,17 @@
                 </v-col>
               </v-row>
 
-              <!-- Cloudflare Turnstile -->
-              <div class="captcha-section">
-                <div class="captcha-heading">
-                  <v-icon icon="mdi-shield-check-outline" />
-                  <span>تأیید امنیتی</span>
-                </div>
-
-                <div class="captcha-box">
-                  <VueTurnstile
-                    v-if="sitekey"
-                    :key="turnstileKey"
-                    :site-key="sitekey"
-                    v-model="turnstileToken"
-                    theme="dark"
-                    size="normal"
-                    appearance="always"
-                    :retry="true"
-                    :render-on-mount="true"
-                    @expired="onTurnstileExpire"
-                    @error="onTurnstileError"
-                  />
-
-                  <div v-else class="captcha-unavailable">
-                    <v-icon
-                      icon="mdi-alert-circle-outline"
-                      color="red-accent-2"
-                    />
-                    <span>
-                      کلید عمومی CAPTCHA تنظیم نشده است.
-                    </span>
-                  </div>
-                </div>
-
-                <p class="captcha-note">
-                  برای جلوگیری از ارسال خودکار پیام‌ها، تأیید امنیتی را کامل کن.
-                </p>
+              <!-- Honeypot: hidden from real users -->
+              <div class="honeypot" aria-hidden="true">
+                <label for="contact-website">Website</label>
+                <input
+                  id="contact-website"
+                  v-model="form.website"
+                  type="text"
+                  name="website"
+                  tabindex="-1"
+                  autocomplete="off"
+                />
               </div>
 
               <!-- پیام‌های وضعیت -->
@@ -286,18 +261,6 @@
               >
                 {{ successMessage }}
               </v-alert>
-
-              <v-alert
-                v-if="turnstileError"
-                type="warning"
-                variant="tonal"
-                closable
-                class="form-alert"
-                @click:close="turnstileError = ''"
-              >
-                {{ turnstileError }}
-              </v-alert>
-
               <v-btn
                 type="submit"
                 block
@@ -305,11 +268,7 @@
                 rounded="lg"
                 class="submit-btn mt-5"
                 :loading="submitting"
-                :disabled="
-                  submitting ||
-                  !sitekey ||
-                  !turnstileToken
-                "
+                :disabled="submitting"
                 append-icon="mdi-arrow-left"
               >
                 ارسال پیام
@@ -348,28 +307,22 @@
 </template>
 
 <script setup>
-import { onBeforeUnmount, ref } from "vue";
-import VueTurnstile from "vue-turnstile";
+import { ref } from "vue";
 import api from "@/api/axios.js";
 import FloatingContact from "@/components/FloatingContact.vue";
 
 const valid = ref(false);
 const contactForm = ref(null);
 
-const sitekey = import.meta.env.VITE_TURNSTILE_SITEKEY || "";
-const turnstileToken = ref("");
-const turnstileError = ref("");
 const formError = ref("");
 const successMessage = ref("");
 const submitting = ref(false);
-const turnstileKey = ref(0);
-
-let turnstileResetTimer = null;
 
 const form = ref({
   name: "",
   email: "",
   message: "",
+  website: "",
 });
 
 const nameRules = [
@@ -395,45 +348,11 @@ const messageRules = [
 
 
 
-function onTurnstileExpire() {
-  turnstileToken.value = "";
-  turnstileError.value = "تأیید امنیتی منقضی شد. لطفاً دوباره تأیید کن.";
-}
-
-function onTurnstileError() {
-  turnstileToken.value = "";
-  turnstileError.value = "تأیید امنیتی با مشکل مواجه شد. لطفاً دوباره تلاش کن.";
-
-  if (turnstileResetTimer) {
-    clearTimeout(turnstileResetTimer);
-  }
-
-  turnstileResetTimer = setTimeout(() => {
-    resetTurnstile();
-  }, 2000);
-}
-
-function resetTurnstile() {
-  turnstileToken.value = "";
-
-  // تغییر key باعث بازسازی کامپوننت و ایجاد مجدد ویجت می‌شود.
-  // این روش به متدهای داخلی و مستندنشده‌ی کتابخانه وابسته نیست.
-  turnstileKey.value += 1;
-}
-
 async function submitForm() {
-  if (submitting.value) {
-    return;
-  }
+  if (submitting.value) return;
 
   formError.value = "";
   successMessage.value = "";
-  turnstileError.value = "";
-
-  if (!sitekey) {
-    formError.value = "کلید عمومی Cloudflare Turnstile تنظیم نشده است.";
-    return;
-  }
 
   if (!contactForm.value) {
     formError.value = "فرم آماده نیست. لطفاً صفحه را دوباره بارگذاری کن.";
@@ -447,11 +366,6 @@ async function submitForm() {
     return;
   }
 
-  if (!turnstileToken.value) {
-    turnstileError.value = "لطفاً تأیید امنیتی را کامل کن.";
-    return;
-  }
-
   submitting.value = true;
 
   try {
@@ -459,7 +373,7 @@ async function submitForm() {
       name: form.value.name,
       email: form.value.email,
       message: form.value.message,
-      turnstile_token: turnstileToken.value,
+      website: form.value.website,
     });
 
     successMessage.value = "پیام شما با موفقیت ارسال شد.";
@@ -468,18 +382,17 @@ async function submitForm() {
       name: "",
       email: "",
       message: "",
+      website: "",
     };
 
     contactForm.value.resetValidation();
-    resetTurnstile();
   } catch (error) {
     console.error("Contact form submission failed:", error);
 
     const status = error?.response?.status;
 
     if (status === 400) {
-      formError.value =
-        "اطلاعات فرم یا تأیید امنیتی معتبر نیست. آن‌ها را بررسی و دوباره تلاش کن.";
+      formError.value = "اطلاعات فرم معتبر نیست.";
     } else if (status === 429) {
       formError.value =
         "تعداد درخواست‌ها بیش از حد مجاز است. کمی بعد دوباره تلاش کن.";
@@ -487,21 +400,12 @@ async function submitForm() {
       formError.value =
         "ارتباط با سرور برقرار نشد. اتصال اینترنت را بررسی و دوباره تلاش کن.";
     } else {
-      formError.value =
-        "ارسال پیام ناموفق بود. لطفاً کمی بعد دوباره تلاش کن.";
+      formError.value = "ارسال پیام ناموفق بود. لطفاً کمی بعد دوباره تلاش کن.";
     }
-
-    resetTurnstile();
   } finally {
     submitting.value = false;
   }
 }
-
-onBeforeUnmount(() => {
-  if (turnstileResetTimer) {
-    clearTimeout(turnstileResetTimer);
-  }
-});
 </script>
 
 <style scoped>
@@ -947,51 +851,17 @@ onBeforeUnmount(() => {
   line-height: 1.9;
 }
 
-/* CAPTCHA */
-
-.captcha-section {
-  margin-top: 15px;
-  padding: 17px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 14px;
-  background: rgba(5, 7, 14, 0.4);
-}
-
-.captcha-heading {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  color: #dfe1ee;
-  font-size: 0.87rem;
-  font-weight: 600;
-}
-
-.captcha-heading .v-icon {
-  color: var(--spider-blue);
-}
-
-.captcha-box {
-  display: flex;
-  justify-content: flex-start;
-  margin-top: 16px;
-  min-height: 65px;
-  overflow-x: auto;
-}
-
-.captcha-unavailable {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  color: #ff9eae;
-  font-size: 0.82rem;
-  line-height: 1.8;
-}
-
-.captcha-note {
-  margin-top: 10px;
-  color: #82869c;
-  font-size: 0.75rem;
-  line-height: 1.9;
+/* Honeypot: visually hidden, but remains in the document for basic bot detection */
+.honeypot {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .form-alert {
@@ -1156,14 +1026,6 @@ onBeforeUnmount(() => {
     flex-basis: 45px;
     width: 45px;
     height: 45px;
-  }
-
-  .captcha-section {
-    padding: 13px;
-  }
-
-  .captcha-box {
-    justify-content: flex-start;
   }
 
   .bottom-banner {
